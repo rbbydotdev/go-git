@@ -32,6 +32,7 @@ var (
 	deepenCommits   = []byte("deepen ")
 	deepenSince     = []byte("deepen-since ")
 	deepenReference = []byte("deepen-not ")
+	filterPrefix    = []byte("filter ")
 
 	// shallow-update
 	unshallow = []byte("unshallow ")

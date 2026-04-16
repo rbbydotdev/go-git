@@ -185,7 +185,60 @@ func (s *upSession) objectsToUpload(req *packp.UploadPackRequest) ([]plumbing.Ha
 		return nil, err
 	}
 
-	return revlist.Objects(s.storer, req.Wants, haves)
+	objs, err := revlist.Objects(s.storer, req.Wants, haves)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.Filter == "" {
+		return objs, nil
+	}
+
+	return s.applyFilter(req.Filter, req.Wants, objs)
+}
+
+// applyFilter removes objects from the list that match the given filter.
+// Directly-wanted objects are never filtered — this is required for on-demand
+// blob fetches after a partial clone.
+func (s *upSession) applyFilter(filter packp.Filter, wants []plumbing.Hash, objs []plumbing.Hash) ([]plumbing.Hash, error) {
+	wantSet := make(map[plumbing.Hash]struct{}, len(wants))
+	for _, h := range wants {
+		wantSet[h] = struct{}{}
+	}
+
+	var filtered []plumbing.Hash
+	for _, h := range objs {
+		if _, directlyWanted := wantSet[h]; directlyWanted {
+			filtered = append(filtered, h)
+			continue
+		}
+
+		obj, err := s.storer.EncodedObject(plumbing.AnyObject, h)
+		if err != nil {
+			return nil, err
+		}
+
+		if shouldFilter(filter, obj.Type()) {
+			continue
+		}
+
+		filtered = append(filtered, h)
+	}
+
+	return filtered, nil
+}
+
+// shouldFilter returns true if an object of the given type should be omitted
+// for the given filter specification.
+func shouldFilter(filter packp.Filter, objType plumbing.ObjectType) bool {
+	switch filter {
+	case packp.FilterBlobNone():
+		return objType == plumbing.BlobObject
+	default:
+		// Unsupported filter types are ignored — send everything.
+		// This is safe: the client gets more than asked for, not less.
+		return false
+	}
 }
 
 func (*upSession) setSupportedCapabilities(c *capability.List) error {
@@ -194,6 +247,18 @@ func (*upSession) setSupportedCapabilities(c *capability.List) error {
 	}
 
 	if err := c.Set(capability.OFSDelta); err != nil {
+		return err
+	}
+
+	if err := c.Set(capability.Filter); err != nil {
+		return err
+	}
+
+	if err := c.Set(capability.AllowTipSHA1InWant); err != nil {
+		return err
+	}
+
+	if err := c.Set(capability.AllowReachableSHA1InWant); err != nil {
 		return err
 	}
 

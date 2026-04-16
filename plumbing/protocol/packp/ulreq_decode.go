@@ -136,6 +136,11 @@ func (d *ulReqDecoder) decodeOtherWants() stateFn {
 		return d.decodeDeepen
 	}
 
+	if bytes.HasPrefix(d.line, filterPrefix) {
+		d.data.Filter = Filter(bytes.TrimPrefix(d.line, filterPrefix))
+		return d.decodeFlush
+	}
+
 	if len(d.line) == 0 {
 		return nil
 	}
@@ -159,6 +164,11 @@ func (d *ulReqDecoder) decodeOtherWants() stateFn {
 func (d *ulReqDecoder) decodeShallow() stateFn {
 	if bytes.HasPrefix(d.line, deepen) {
 		return d.decodeDeepen
+	}
+
+	if bytes.HasPrefix(d.line, filterPrefix) {
+		d.data.Filter = Filter(bytes.TrimPrefix(d.line, filterPrefix))
+		return d.decodeFlush
 	}
 
 	if len(d.line) == 0 {
@@ -219,7 +229,7 @@ func (d *ulReqDecoder) decodeDeepenCommits() stateFn {
 	}
 	d.data.Depth = DepthCommits(n)
 
-	return d.decodeFlush
+	return d.decodeFilter
 }
 
 func (d *ulReqDecoder) decodeDeepenSince() stateFn {
@@ -233,7 +243,7 @@ func (d *ulReqDecoder) decodeDeepenSince() stateFn {
 	t := time.Unix(secs, 0).UTC()
 	d.data.Depth = DepthSince(t)
 
-	return d.decodeFlush
+	return d.decodeFilter
 }
 
 func (d *ulReqDecoder) decodeDeepenReference() stateFn {
@@ -241,7 +251,30 @@ func (d *ulReqDecoder) decodeDeepenReference() stateFn {
 
 	d.data.Depth = DepthReference(string(d.line))
 
-	return d.decodeFlush
+	return d.decodeFilter
+}
+
+// decodeFilter parses an optional "filter <spec>" line.
+// If the current line is a filter, it stores the value and advances to decodeFlush.
+// Otherwise it falls through to decodeFlush with the current line.
+func (d *ulReqDecoder) decodeFilter() stateFn {
+	if ok := d.nextLine(); !ok {
+		return nil
+	}
+
+	if bytes.HasPrefix(d.line, filterPrefix) {
+		d.data.Filter = Filter(bytes.TrimPrefix(d.line, filterPrefix))
+		return d.decodeFlush
+	}
+
+	// Not a filter line — must be the flush-pkt.
+	if len(d.line) != 0 {
+		d.err = fmt.Errorf("unexpected payload while expecting filter or flush-pkt: %q", d.line)
+		return nil
+	}
+
+	// It was the flush-pkt, we're done.
+	return nil
 }
 
 func (d *ulReqDecoder) decodeFlush() stateFn {

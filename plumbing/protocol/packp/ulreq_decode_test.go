@@ -531,3 +531,96 @@ func (s *UlReqDecodeSuite) TestExtraData(c *C) {
 	r := toPktLines(c, payloads)
 	s.testDecoderErrorMatches(c, r, ".*unexpected payload.*")
 }
+
+func (s *UlReqDecodeSuite) TestFilterBlobNone(c *C) {
+	payloads := []string{
+		"want 1111111111111111111111111111111111111111 ofs-delta filter",
+		"filter blob:none",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(ur.Wants, DeepEquals, []plumbing.Hash{
+		plumbing.NewHash("1111111111111111111111111111111111111111"),
+	})
+	c.Assert(ur.Filter, Equals, FilterBlobNone())
+}
+
+func (s *UlReqDecodeSuite) TestFilterBlobLimit(c *C) {
+	payloads := []string{
+		"want 1111111111111111111111111111111111111111 filter",
+		"filter blob:limit=1024",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(ur.Filter, Equals, FilterBlobLimit(1024, BlobLimitPrefixNone))
+}
+
+func (s *UlReqDecodeSuite) TestFilterTreeDepth(c *C) {
+	payloads := []string{
+		"want 1111111111111111111111111111111111111111 filter",
+		"filter tree:0",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(ur.Filter, Equals, FilterTreeDepth(0))
+}
+
+func (s *UlReqDecodeSuite) TestFilterWithManyWants(c *C) {
+	payloads := []string{
+		"want 3333333333333333333333333333333333333333 ofs-delta filter",
+		"want 1111111111111111111111111111111111111111",
+		"want 2222222222222222222222222222222222222222",
+		"filter blob:none",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(len(ur.Wants), Equals, 3)
+	c.Assert(ur.Filter, Equals, FilterBlobNone())
+}
+
+func (s *UlReqDecodeSuite) TestFilterWithShallow(c *C) {
+	payloads := []string{
+		"want 1111111111111111111111111111111111111111 ofs-delta filter",
+		"shallow aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"deepen 1",
+		"filter blob:none",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(ur.Filter, Equals, FilterBlobNone())
+	c.Assert(ur.Shallows, DeepEquals, []plumbing.Hash{
+		plumbing.NewHash("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+	})
+	c.Assert(ur.Depth, FitsTypeOf, DepthCommits(0))
+}
+
+func (s *UlReqDecodeSuite) TestFilterAbsent(c *C) {
+	// Verify that existing tests still work — no filter means empty Filter field
+	payloads := []string{
+		"want 1111111111111111111111111111111111111111 ofs-delta",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(ur.Filter, Equals, Filter(""))
+}
+
+func (s *UlReqDecodeSuite) TestFilterWithDeepen(c *C) {
+	payloads := []string{
+		"want 1111111111111111111111111111111111111111 filter",
+		"deepen 5",
+		"filter blob:none",
+		pktline.FlushString,
+	}
+	ur := s.testDecodeOK(c, payloads)
+
+	c.Assert(ur.Filter, Equals, FilterBlobNone())
+	commits, ok := ur.Depth.(DepthCommits)
+	c.Assert(ok, Equals, true)
+	c.Assert(int(commits), Equals, 5)
+}
