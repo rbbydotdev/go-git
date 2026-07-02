@@ -39,6 +39,6 @@ jobs:
         run: go build ./...
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@1f86f55dce064513e2111b0d4fc7cfb11444c092 # v2.22.11
+        uses: github/codeql-action/analyze@c1e7c7a0de342c642bc11d2219ba7a3cb2281f19 # v2.22.11
         with:
           category: "/language:${{matrix.language}}"
